@@ -1,7 +1,7 @@
 
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
   BookOpen,
@@ -30,8 +30,14 @@ type Ebook = {
   price: number;
   cover_path: string | null;
   status: EbookStatus;
+  sale_status: "published" | "unpublished" | "archived" | null;
+  sales_blocked_at: string | null;
   created_at: string;
+  draft_delete_eligible: boolean;
 };
+
+const ebookColumns =
+  "id, title, category, price, cover_path, status, sale_status, sales_blocked_at, created_at, draft_delete_eligible";
 
 const rm = (value: number) =>
   new Intl.NumberFormat("ms-MY", {
@@ -53,6 +59,107 @@ const statusStyles: Record<EbookStatus, string> = {
   rejected: "bg-red-100 text-red-700",
 };
 
+// Kelayakan awal untuk eBook milik penjual. RPC mengesahkan harga dan aset.
+function saleView(book: Ebook) {
+  const approved = book.status === "approved";
+  const sale = approved ? book.sale_status : null;
+  const clear = book.sales_blocked_at === null;
+  const blocked = typeof book.sales_blocked_at === "string" &&
+    Number.isFinite(Date.parse(book.sales_blocked_at));
+  const published = sale === "published";
+  const unpublished = sale === "unpublished";
+  const archived = sale === "archived";
+
+  return {
+    selling: published && clear,
+    unpublished,
+    archived,
+    publication: !approved ? "Tidak berkenaan"
+      : published ? "Diterbitkan"
+      : unpublished ? "Tidak Diterbitkan"
+      : archived ? "Diarkibkan" : "Tidak diketahui",
+    restriction: clear ? "Tiada Sekatan" : blocked ? "Disekat Admin" : "Tidak diketahui",
+    blocked,
+    eligible: {
+      unpublish: published,
+      publish: unpublished && clear && Number.isFinite(book.price) &&
+        book.price >= 5 && Number(book.price.toFixed(2)) === book.price,
+      archive: published || unpublished,
+      restore: archived,
+    },
+  };
+}
+
+type SaleAction = "publish" | "unpublish" | "archive" | "restore";
+type SalePrompt = { book: Ebook; action: SaleAction };
+type SaleFeedback = {
+  busy?: SaleAction | "read";
+  needsRead?: boolean;
+  message: string;
+};
+
+const saleActions = {
+  publish: {
+    label: "Terbit Semula", title: "Terbitkan semula eBook ini?", busy: "Sedang menerbitkan…",
+    rpc: "publish_ebook", expected: "published", success: "eBook berjaya diterbitkan semula.",
+    description: (book: Ebook) => `akan tersedia semula untuk pembelian pada harga ${rm(book.price)} selepas penerbitan berjaya.`,
+  },
+  unpublish: {
+    label: "Nyahterbit", title: "Nyahterbit eBook ini?", busy: "Sedang menyahterbitkan…",
+    rpc: "unpublish_ebook", expected: "unpublished", success: "eBook berjaya dinyahterbitkan.",
+    description: () => "tidak lagi tersedia untuk jualan baharu. Pembeli terdahulu kekal mempunyai akses.",
+  },
+  archive: {
+    label: "Arkib", title: "Arkibkan eBook ini?", busy: "Sedang mengarkibkan…",
+    rpc: "archive_ebook", expected: "archived", success: "eBook berjaya diarkibkan.",
+    description: () => "akan diarkibkan dan tidak tersedia untuk jualan baharu. Fail, sejarah pembelian dan akses pembeli terdahulu kekal. Anda boleh memulihkannya kemudian.",
+  },
+  restore: {
+    label: "Pulihkan", title: "Pulihkan eBook daripada arkib?", busy: "Sedang memulihkan…",
+    rpc: "restore_archived_ebook", expected: "unpublished", success: "eBook dipulihkan dan belum diterbitkan.",
+    description: () => "akan kembali kepada status Tidak Diterbitkan. Jualan hanya dibuka apabila anda memilih Terbit Semula dan eBook memenuhi syarat.",
+  },
+} as const;
+
+function visibleActions(book: Ebook): SaleAction[] {
+  if (book.status !== "approved") return [];
+  if (book.sale_status === "published") return ["unpublish", "archive"];
+  if (book.sale_status === "unpublished") return ["publish", "archive"];
+  if (book.sale_status === "archived") return ["restore"];
+  return [];
+}
+
+function saleDisabledReason(book: Ebook, action: SaleAction) {
+  const view = saleView(book);
+  if (book.sales_blocked_at !== null && !view.blocked) return "Status sekatan belum disahkan.";
+  if (action === "publish" && view.blocked) return "Jualan disekat oleh admin.";
+  if (!view.eligible[action]) return "Semak harga minimum RM5.00 dan maksimum dua tempat perpuluhan.";
+  return "";
+}
+
+function BookStatus({ book }: { book: Ebook }) {
+  const view = saleView(book);
+  const known = Object.prototype.hasOwnProperty.call(statusLabels, book.status);
+  const neutral = "bg-slate-100 text-slate-700";
+  const rows = [
+    ["Kelulusan", known ? statusLabels[book.status] : "Tidak diketahui",
+      known ? statusStyles[book.status] : neutral],
+    ["Penerbitan", view.publication, view.selling ? "bg-emerald-100 text-emerald-700" : neutral],
+    ["Sekatan", view.restriction, view.blocked ? "bg-red-100 text-red-700" : neutral],
+  ];
+
+  return (
+    <dl className="grid gap-2 text-xs xl:grid-cols-3">
+      {rows.map(([label, value, style]) => (
+        <div key={label} className="flex flex-wrap items-center justify-between gap-1 xl:flex-col xl:items-start">
+          <dt className="text-slate-500">{label}</dt>
+          <dd className={`rounded-full px-2.5 py-1 font-semibold ${style}`}>{value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
 type SaleRecord = {
   order_id: string;
   ebook_id: string;
@@ -63,6 +170,7 @@ type SaleRecord = {
 };
 
 export default function SellerDashboard() {
+  const [sellerId, setSellerId] = useState<string | null>(null);
   const [books, setBooks] = useState<Ebook[]>([]);
   const [salesStats, setSalesStats] = useState({
     paid_orders: 0,
@@ -76,6 +184,21 @@ export default function SellerDashboard() {
   const [mobileMenu, setMobileMenu] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const deleteDialog = useRef<HTMLDialogElement>(null);
+  const saleDialog = useRef<HTMLDialogElement>(null);
+  const [prompt, setPrompt] = useState<SalePrompt | null>(null);
+  const [feedback, setFeedback] = useState<Record<string, SaleFeedback>>({});
+  // Kekalkan kunci walaupun kad ditapis keluar daripada carian.
+  const inFlight = useRef(new Set<string>());
+  const pendingRead = useRef(new Set<string>());
+
+  useEffect(() => {
+    if (prompt) saleDialog.current?.showModal();
+  }, [prompt]);
+  const deleteInFlight = useRef(false);
+  const [draftToDelete, setDraftToDelete] = useState<Ebook | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
   
 const [submittingId, setSubmittingId] = useState<string | null>(null);
 const [successMessage, setSuccessMessage] = useState("");
@@ -88,6 +211,7 @@ const [successMessage, setSuccessMessage] = useState("");
 
     async function loadBooks() {
       setLoading(true);
+      setSellerId(null);
       setError("");
       setSalesLoading(true);
       setSalesError("");
@@ -107,19 +231,18 @@ const [successMessage, setSuccessMessage] = useState("");
         const { data, error: queryError } =
           await supabase
             .from("ebooks")
-            .select(
-              "id, title, category, price, cover_path, status, created_at"
-            )
+            .select(ebookColumns)
             .eq("seller_id", user.id)
             .order("created_at", {
               ascending: false,
             });
 
         if (queryError) {
-          throw new Error(queryError.message);
+          throw new Error("Senarai eBook gagal dimuatkan. Sila muat semula halaman.");
         }
 
         if (active) {
+          setSellerId(user.id);
           setBooks((data ?? []) as Ebook[]);
         }
 
@@ -175,22 +298,162 @@ const [successMessage, setSuccessMessage] = useState("");
     };
   }, [supabase]);
 
+  const [archivedOnly, setArchivedOnly] = useState(false);
   const filtered = useMemo(
     () =>
       books.filter((book) =>
+        (!archivedOnly || saleView(book).archived) &&
         `${book.title} ${book.category}`
           .toLowerCase()
           .includes(search.toLowerCase())
       ),
-    [books, search]
+    [books, search, archivedOnly]
   );
 
   const approvedCount = books.filter(
     (book) => book.status === "approved"
   ).length;
 
+  const summary = useMemo(() => {
+    const counts = { selling: 0, unpublished: 0, archived: 0 };
+    for (const book of books) {
+      const view = saleView(book);
+      if (view.selling) counts.selling++;
+      if (view.unpublished) counts.unpublished++;
+      if (view.archived) counts.archived++;
+    }
+    return counts;
+  }, [books]);
+
+  async function readSellerBook(id: string) {
+    const { data: { user }, error: authError } = await supabase.auth.getUser();
+    if (authError || !user || user.id !== sellerId) return null;
+    const { data, error } = await supabase.from("ebooks")
+      .select(ebookColumns).eq("id", id).eq("seller_id", user.id).single();
+    return error || data?.id !== id ? null : data as Ebook;
+  }
+
+  async function handleSale(book: Ebook, action?: SaleAction) {
+    const { id } = book;
+    if (!sellerId || inFlight.current.has(id)) return;
+    if (action && (pendingRead.current.has(id) || !visibleActions(book).includes(action) ||
+        saleDisabledReason(book, action))) return;
+
+    inFlight.current.add(id);
+    if (action) saleDialog.current?.close();
+    const report = (state: SaleFeedback) =>
+      setFeedback((current) => ({ ...current, [id]: state }));
+    const replaceBook = (fresh: Ebook) => {
+      // Kekalkan kad dan mesej kelihatan selepas keluar daripada arkib.
+      if (saleView(book).archived && !saleView(fresh).archived) setArchivedOnly(false);
+      setBooks((current) => current.map((item) => item.id === id ? fresh : item));
+    };
+
+    // Selepas penghantaran, hanya bacaan yang berjaya boleh membuka kunci ini.
+    pendingRead.current.add(id);
+    report({ busy: action ?? "read", message: "" });
+    let failure = "Status belum dapat disahkan. Semak semula atau log masuk semula jika sesi tamat.";
+    let rejection = "";
+    try {
+      if (action) {
+        const fresh = await readSellerBook(id);
+        if (!fresh) throw new Error();
+        if (fresh.sale_status !== book.sale_status || fresh.sales_blocked_at !== book.sales_blocked_at ||
+            !visibleActions(fresh).includes(action) || saleDisabledReason(fresh, action) ||
+            (action === "publish" && fresh.price !== book.price)) {
+          replaceBook(fresh);
+          pendingRead.current.delete(id);
+          report({ message: "Maklumat eBook berubah. Semak kad terkini sebelum meneruskan." });
+          return;
+        }
+
+        failure = "Keputusan tindakan belum diketahui. Semak semula status sebelum meneruskan.";
+        const { data, error, status } = await supabase.rpc(
+          saleActions[action].rpc,
+          { p_ebook_id: id }
+        );
+        if (error) {
+          if (error.code === "42501") rejection = "Akses ditolak atau eBook tidak tersedia.";
+          else if (error.code === "23514") rejection = "Status berubah atau syarat jualan tidak dipenuhi.";
+          else if (status === 401 || error.code === "PGRST301") rejection = "Sesi tidak sah. Sila log masuk semula.";
+          else if (status >= 400 && status < 500 && status !== 408) rejection = "Permintaan ditolak. Semak maklumat eBook.";
+          else throw new Error();
+          failure = rejection + " Status terkini belum dapat disahkan.";
+        } else {
+          if (data !== id) throw new Error();
+          failure = "Tindakan berjaya tetapi status terkini belum dapat dimuatkan.";
+        }
+      }
+
+      const updated = await readSellerBook(id);
+      if (!updated) throw new Error();
+      replaceBook(updated);
+      pendingRead.current.delete(id);
+      let message = "Status terkini telah dimuatkan.";
+      if (action && !rejection) {
+        message = updated.status !== "approved" || updated.sale_status !== saleActions[action].expected ||
+          updated.sales_blocked_at !== book.sales_blocked_at
+          ? "Status berubah lagi. Semak maklumat terkini pada kad."
+          : saleActions[action].success;
+      }
+      report({ message: rejection || message });
+    } catch {
+      report({ needsRead: true, message: failure });
+    } finally {
+      inFlight.current.delete(id);
+    }
+  }
+
+  function confirmDelete(book: Ebook) {
+    setDeleteError("");
+    setDraftToDelete(book);
+    deleteDialog.current?.showModal();
+  }
+
+  async function deleteDraft() {
+    if (!sellerId || !draftToDelete || deleteInFlight.current || submittingId === draftToDelete.id) return;
+    if (!books.some((book) => book.id === draftToDelete.id &&
+      book.status === "draft" && book.draft_delete_eligible === true)) {
+      setDeleteError("Draf eBook tidak tersedia untuk dipadam.");
+      return;
+    }
+
+    deleteInFlight.current = true;
+    setDeleting(true);
+    setDeleteError("");
+    setSuccessMessage("");
+
+    try {
+      const { data: deletedId, error: rpcError } = await supabase.rpc("delete_ebook_draft", {
+        p_ebook_id: draftToDelete.id,
+      });
+
+      if (rpcError) {
+        setDeleteError(
+          rpcError.code === "42501" || rpcError.code === "23503"
+            ? "Draf eBook tidak tersedia untuk dipadam. Muat semula halaman untuk melihat status terkini."
+            : "Gagal memadam draf eBook. Sila cuba lagi."
+        );
+        return;
+      }
+
+      if (deletedId !== draftToDelete.id) {
+        setDeleteError("Pemadaman tidak dapat disahkan. Muat semula dashboard sebelum mencuba lagi.");
+        return;
+      }
+      setBooks((current) => current.filter((book) => book.id !== draftToDelete.id));
+      setSuccessMessage(`Draf “${draftToDelete.title}” berjaya dipadam.`);
+      deleteDialog.current?.close();
+    } catch {
+      setDeleteError("Gagal memadam draf eBook. Sila cuba lagi.");
+    } finally {
+      deleteInFlight.current = false;
+      setDeleting(false);
+    }
+  }
+
 async function submitForReview(ebookId: string) {
-  if (submittingId) return;
+  if (submittingId || !sellerId) return;
 
   const confirmed = window.confirm(
     "Hantar eBook ini untuk semakan Super Admin?"
@@ -215,9 +478,8 @@ async function submitForReview(ebookId: string) {
     const { data: updatedBook, error: refreshError } =
       await supabase
         .from("ebooks")
-        .select(
-          "id, title, category, price, cover_path, status, created_at"
-        )
+        .select(ebookColumns)
+        .eq("seller_id", sellerId)
         .eq("id", ebookId)
         .single();
 
@@ -272,12 +534,12 @@ async function submitForReview(ebookId: string) {
     },
     {
       label: "Jumlah eBook",
-      value: String(books.length),
+      value: sellerId ? String(books.length) : "\u2014",
       icon: BookOpen,
     },
     {
       label: "eBook Diluluskan",
-      value: String(approvedCount),
+      value: sellerId ? String(approvedCount) : "\u2014",
       icon: TrendingUp,
     },
   ];
@@ -558,107 +820,126 @@ async function submitForReview(ebookId: string) {
               </div>
             )}
 
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[680px] text-left text-sm">
-                <thead>
-                  <tr className="border-b text-slate-500">
-                    <th className="py-3 font-medium">
-                      eBook
-                    </th>
-                    <th className="py-3 font-medium">
-                      Kategori
-                    </th>
-                    <th className="py-3 font-medium">
-                      Harga
-                    </th>
-                    <th className="py-3 font-medium">
-                      Status
-                    </th>
-                    <th className="py-3 font-medium">
-                      Tarikh
-                    </th>
-                    <th className="py-3 font-medium">
-                      Tindakan
-                    </th>
-
-                  </tr>
-                </thead>
-
-                <tbody>
+            <div>
+              {!loading && sellerId && (
+                <div className="mb-4 flex flex-wrap gap-x-5 gap-y-2 rounded-xl bg-indigo-50 p-3 text-sm text-indigo-900">
+                  <span>Sedang dijual <strong>{summary.selling}</strong></span>
+                  <span>Tidak diterbitkan <strong>{summary.unpublished}</strong></span>
+                  <span>Diarkibkan <strong>{summary.archived}</strong></span>
+                  <label className="flex cursor-pointer items-center gap-2 font-medium">
+                    <input type="checkbox" checked={archivedOnly}
+                      onChange={(event) => setArchivedOnly(event.target.checked)}
+                      className="h-4 w-4 accent-indigo-600" />
+                    Arkib sahaja
+                  </label>
+                  {Object.values(feedback).some((item) => item.needsRead || item.busy) && (
+                    <span className="w-full text-xs">Ringkasan menggunakan status terakhir yang disahkan.</span>
+                  )}
+                </div>
+              )}
+              <ul className="space-y-3 text-sm">
                   {filtered.map((book) => {
+                    const actions = visibleActions(book);
+                    const reason = actions.map((action) => saleDisabledReason(book, action)).find(Boolean);
+                    const state = feedback[book.id];
                     const coverUrl = getCoverUrl(
                       book.cover_path
                     );
 
                     return (
-                      <tr
+                      <li
                         key={book.id}
-                        className="border-b border-slate-100 last:border-0"
+                        className="grid min-w-0 gap-4 rounded-xl border border-slate-200 p-4 xl:grid-cols-[minmax(0,1fr)_auto] xl:items-center"
                       >
-                        <td className="py-4">
-                          <div className="flex items-center gap-3">
+                          <div className="flex min-w-0 items-center gap-3">
                             {coverUrl ? (
                               <img
                                 src={coverUrl}
                                 alt={`Kulit ${book.title}`}
-                                className="h-16 w-12 rounded-md border object-cover"
+                                className="h-16 w-12 shrink-0 rounded-md border object-cover"
                               />
                             ) : (
-                              <div className="flex h-16 w-12 items-center justify-center rounded-md bg-indigo-50 text-indigo-600">
+                              <div className="flex h-16 w-12 shrink-0 items-center justify-center rounded-md bg-indigo-50 text-indigo-600">
                                 <BookOpen size={22} />
                               </div>
                             )}
 
-                            <span className="font-semibold">
-                              {book.title}
-                            </span>
+                            <div className="min-w-0 [overflow-wrap:anywhere]">
+                              <h3 className="font-semibold">{book.title}</h3>
+                              <p className="text-slate-600">{book.category}</p>
+                              <p className="text-xs text-slate-500">
+                                {rm(Number(book.price))} &middot; {new Date(book.created_at).toLocaleDateString("ms-MY")}
+                              </p>
+                            </div>
                           </div>
-                        </td>
+                          <BookStatus book={book} />
 
-                        <td className="py-4 text-slate-600">
-                          {book.category}
-                        </td>
-
-                        <td className="py-4">
-                          {rm(Number(book.price))}
-                        </td>
-
-                        <td className="py-4">
-                          <span
-                            className={`rounded-full px-3 py-1 text-xs font-semibold ${
-                              statusStyles[book.status] ??
-                              "bg-slate-100 text-slate-700"
-                            }`}
-                          >
-                            {statusLabels[book.status] ??
-                              book.status}
-                          </span>
-                        </td>
-
-                        <td className="py-4 text-slate-500">
-                          {new Date(
-                            book.created_at
-                          ).toLocaleDateString("ms-MY")}
-                        </td>
-
-                        <td className="py-4">
-                          {book.status === "draft" && (
-                            <button
-                              onClick={() => submitForReview(book.id)}
-                              disabled={submittingId === book.id}
-                              className="text-sm font-semibold text-indigo-600 hover:text-indigo-800 disabled:opacity-50"
-                            >
-                              {submittingId === book.id
-                                ? "Menghantar..."
-                                : "Hantar untuk Semakan"}
-                            </button>
+                          {(actions.length > 0 || state) && (
+                            <div className="flex flex-wrap items-center gap-2 xl:col-span-2">
+                              {actions.map((action) => (
+                                <button
+                                  key={action}
+                                  type="button"
+                                  disabled={!sellerId || !!saleDisabledReason(book, action) || !!state?.busy || state?.needsRead}
+                                  onClick={() => setPrompt({ book, action })}
+                                  className="rounded-lg border border-indigo-200 px-3 py-2 font-semibold text-indigo-700 hover:bg-indigo-50 disabled:opacity-50"
+                                >
+                                  {state?.busy === action ? saleActions[action].busy : saleActions[action].label}
+                                </button>
+                              ))}
+                              {reason && <span className="text-xs text-slate-600">{reason}</span>}
+                              <span role="status" className="text-sm text-slate-700">
+                                {state?.busy === "read" ? "Sedang menyemak…" : state?.message}
+                              </span>
+                              {state?.needsRead && (
+                                <button type="button" onClick={() => handleSale(book)}
+                                  className="rounded-lg border px-3 py-2 font-semibold text-indigo-700">
+                                  Semak Semula
+                                </button>
+                              )}
+                            </div>
                           )}
-                        </td>
-                      </tr>
+
+                          {book.status === "draft" && (
+                            <div className="flex flex-wrap items-center gap-3 xl:col-span-2">
+                              <Link
+                                href={`/penjual/ebook/${book.id}/edit`}
+                                prefetch={false}
+                                aria-label={`Edit ${book.title}`}
+                                className="rounded-lg border border-indigo-200 px-3 py-1.5 text-sm font-semibold text-indigo-700 hover:bg-indigo-50"
+                              >
+                                Edit
+                              </Link>
+                              <button
+                                onClick={() => submitForReview(book.id)}
+                                disabled={submittingId === book.id}
+                                className="text-sm font-semibold text-indigo-600 hover:text-indigo-800 disabled:opacity-50"
+                              >
+                                {submittingId === book.id
+                                  ? "Menghantar..."
+                                  : "Hantar untuk Semakan"}
+                              </button>
+                              {book.draft_delete_eligible ? (
+                                <button
+                                  type="button"
+                                  onClick={() => confirmDelete(book)}
+                                  disabled={submittingId === book.id}
+                                  aria-label={`Padam draf ${book.title}`}
+                                  className="text-sm font-semibold text-red-700 hover:text-red-900 disabled:opacity-50"
+                                >
+                                  Padam
+                                </button>
+                              ) : (
+                                <span className="text-xs text-slate-500">
+                                  Draf ini tidak layak dipadam.
+                                </span>
+                              )}
+                            </div>
+                          )}
+                      </li>
                     );
                   })}
-                </tbody>
-              </table>
+              </ul>
 
               {loading && (
                 <p className="py-8 text-center text-slate-500">
@@ -667,6 +948,7 @@ async function submitForReview(ebookId: string) {
               )}
 
               {!loading &&
+                sellerId &&
                 !error &&
                 filtered.length === 0 && (
                   <div className="py-10 text-center">
@@ -676,12 +958,14 @@ async function submitForReview(ebookId: string) {
                     />
 
                     <p className="font-semibold text-slate-700">
-                      {search
+                      {archivedOnly && !search
+                        ? "Tiada eBook diarkibkan."
+                        : search
                         ? "Tiada eBook sepadan dengan carian."
                         : "Belum ada eBook."}
                     </p>
 
-                    {!search && (
+                    {!search && !archivedOnly && (
                       <Link
                         href="/penjual/ebook/tambah"
                         className="mt-3 inline-block text-sm font-semibold text-indigo-600 hover:underline"
@@ -693,6 +977,74 @@ async function submitForReview(ebookId: string) {
                 )}
             </div>
           </section>
+          <dialog
+            ref={saleDialog}
+            aria-labelledby="sale-title"
+            aria-describedby="sale-description"
+            onClose={() => setPrompt(null)}
+            className="m-auto max-h-[90dvh] w-[calc(100%_-_2rem)] max-w-md overflow-y-auto rounded-2xl bg-white p-5 shadow-xl backdrop:bg-slate-950/50"
+          >
+            {prompt && (
+              <>
+                <h2 id="sale-title" className="text-lg font-bold">
+                  {saleActions[prompt.action].title}
+                </h2>
+                <p id="sale-description" className="mt-3 text-sm text-slate-700 [overflow-wrap:anywhere]">
+                  <strong>{prompt.book.title}</strong>{" "}
+                  {saleActions[prompt.action].description(prompt.book)}
+                  {prompt.book.sales_blocked_at && " Sekatan admin kekal."}
+                </p>
+                <div className="mt-5 flex flex-wrap justify-end gap-3">
+                  <button type="button" autoFocus onClick={() => saleDialog.current?.close()}
+                    className="rounded-lg border px-4 py-2 text-sm font-semibold">
+                    Batal
+                  </button>
+                  <button type="button" onClick={() => handleSale(prompt.book, prompt.action)}
+                    className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white">
+                    {saleActions[prompt.action].label}
+                  </button>
+                </div>
+              </>
+            )}
+          </dialog>
+          <dialog
+            ref={deleteDialog}
+            aria-labelledby="delete-draft-title"
+            aria-describedby="delete-draft-description"
+            onCancel={(event) => {
+              if (deleteInFlight.current) event.preventDefault();
+            }}
+            onClose={() => setDraftToDelete(null)}
+            className="m-auto w-[calc(100%-2rem)] max-w-md rounded-2xl bg-white p-6 shadow-xl backdrop:bg-slate-950/50"
+          >
+            <h2 id="delete-draft-title" className="text-lg font-bold text-slate-900">
+              Padam draf eBook?
+            </h2>
+            <p id="delete-draft-description" className="mt-2 break-words text-sm text-slate-700">
+              Draf <strong>{draftToDelete?.title}</strong> akan dipadam.
+              Tindakan ini tidak boleh dibatalkan.
+            </p>
+            {deleteError && <p role="alert" className="mt-4 text-sm text-red-700">{deleteError}</p>}
+            <div className="mt-6 flex flex-wrap justify-end gap-3">
+              <button
+                type="button"
+                autoFocus
+                disabled={deleting}
+                onClick={() => deleteDialog.current?.close()}
+                className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 disabled:opacity-50"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={deleteDraft}
+                className="rounded-lg bg-red-700 px-4 py-2 text-sm font-semibold text-white hover:bg-red-800 disabled:opacity-50"
+              >
+                {deleting ? "Sedang memadam..." : "Padam Draf"}
+              </button>
+            </div>
+          </dialog>
         </main>
       </div>
     </div>
