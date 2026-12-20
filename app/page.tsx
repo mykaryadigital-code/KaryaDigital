@@ -10,6 +10,12 @@ import {
   ChevronRight,
   Download,
   Menu,
+  House,
+  LayoutGrid,
+  GraduationCap,
+  Feather,
+  ClipboardList,
+  UserRound,
   ShieldCheck,
   Store,
   X,
@@ -26,6 +32,13 @@ type Ebook = {
   price: number;
   cover_path: string | null;
 };
+
+function CategoryIcon({ name }: { name: string }) {
+  const Icon = name === "Semua" ? LayoutGrid
+    : name === "Pendidikan" ? GraduationCap
+    : name === "Novel & Fiksyen" ? Feather : BookOpen;
+  return <Icon size={16} aria-hidden="true" />;
+}
 
 export default function Home() {
   const [search, setSearch] = useState("");
@@ -196,7 +209,7 @@ export default function Home() {
   }
 
   return (
-    <div className="min-h-screen bg-[#f7f8fb]">
+    <div className="min-h-screen bg-white text-[#071332] [font-family:Segoe_UI,Arial,sans-serif] pb-20 md:pb-0">
       <Header
         search={search}
         setSearch={setSearch}
@@ -204,21 +217,15 @@ export default function Home() {
         onCart={() => setShowCart(true)}
       />
 
-      <nav className="border-b bg-white">
-        <div className="mx-auto flex max-w-7xl items-center gap-6 px-4 py-3 text-xs font-semibold text-slate-600 lg:px-8">
-          <button
-            type="button"
-            className="flex items-center gap-1 md:hidden"
-            onClick={() => setMenu(!menu)}
-          >
-            <Menu size={16} />
-            Menu
-          </button>
-
-          <span className="hidden md:inline">Kategori eBook</span>
+      <nav className={`border-b border-slate-100 bg-white ${menu ? "max-md:fixed max-md:inset-x-0 max-md:bottom-[calc(71px+env(safe-area-inset-bottom))] max-md:z-30 max-md:shadow-lg" : "max-md:hidden"}`}>
+        <div className="mx-auto flex max-w-7xl items-center gap-7 px-4 py-2 text-xs font-semibold text-slate-600 lg:px-8">
+          <span className="hidden items-center gap-3 rounded-full bg-linear-to-b from-orange-500 to-orange-600 px-5 py-2 text-sm text-white md:flex">
+            <Menu size={17} /> Kategori eBook
+          </span>
+          <Link href="/" aria-current="page" className="hidden border-b-2 border-orange-500 py-2 text-sm text-orange-600 md:block">Utama</Link>
 
           <div
-            className={`${menu ? "flex" : "hidden"} flex-wrap gap-4 md:flex`}
+            className={`${menu ? "flex" : "hidden"} flex-wrap gap-4 md:flex md:gap-8`}
           >
             {categories.slice(1, 7).map((item) => (
               <button
@@ -229,100 +236,40 @@ export default function Home() {
                   scrollToCatalog();
                   setMenu(false);
                 }}
-                className="hover:text-orange-600"
+                className="inline-flex items-center gap-1.5 rounded-full bg-orange-50 px-3 py-2 text-orange-900 hover:text-orange-600 md:bg-white md:text-sm md:text-slate-900"
               >
-                {item}
+                <span className="md:hidden"><CategoryIcon name={item} /></span> {item}
               </button>
             ))}
           </div>
         </div>
       </nav>
 
-      <main>
-        <section
-          aria-labelledby="marketplace-title"
-          className="mx-auto max-w-7xl px-4 pb-5 pt-5 lg:px-8"
-        >
-          <div className="grid items-center gap-6 overflow-hidden rounded-3xl bg-gradient-to-br from-orange-500 via-orange-500 to-amber-400 px-6 py-6 text-white sm:px-8 sm:py-7 lg:grid-cols-[1.1fr_1fr] lg:gap-8">
-            <div>
-              <p className="text-xs font-bold uppercase tracking-wider text-orange-50">
-                Marketplace eBook Malaysia
-              </p>
-              <h1
-                id="marketplace-title"
-                className="mt-3 max-w-lg text-3xl font-extrabold leading-tight sm:text-4xl"
-              >
-                Temui Bacaan
-                <br />
-                Seterusnya.
-              </h1>
-              <p className="mt-3 max-w-md text-sm leading-relaxed text-orange-50">
-                Beli eBook digital. Baca online atau muat turun PDF
-                selepas pembayaran disahkan.
-              </p>
-              <button
-                type="button"
-                onClick={scrollToCatalog}
-                className="mt-5 inline-flex items-center gap-2 rounded-xl bg-white px-5 py-3 text-sm font-bold text-orange-700 shadow-sm hover:bg-orange-50"
-              >
-                Terokai eBook
-                <ArrowRight size={17} aria-hidden="true" />
-              </button>
-            </div>
-
-            {featuredBook ? (
-              <div className="flex min-w-0 items-center gap-4 rounded-2xl border border-orange-100 bg-[#fffdf8] p-4 text-slate-900 shadow-sm sm:gap-5 sm:p-5">
-                <Link
-                  href={`/ebook/${encodeURIComponent(String(featuredBook.id))}`}
-                  aria-label={`Lihat butiran ${featuredBook.title}`}
-                  className="flex h-32 w-24 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-orange-50 p-2 sm:h-44 sm:w-32"
-                >
-                  {featuredBook.coverUrl ? (
-                    /* eslint-disable-next-line @next/next/no-img-element */
-                    <img
-                      src={featuredBook.coverUrl}
-                      alt={`Kulit ${featuredBook.title}`}
-                      className="h-full w-full object-contain"
-                    />
-                  ) : (
-                    <BookOpen size={48} aria-hidden="true" />
-                  )}
-                </Link>
-                <div className="min-w-0">
-                  <p className="text-xs font-semibold text-orange-700">
-                    {featuredBook.category}
-                  </p>
-                  <h2 className="mt-2 break-words text-lg font-bold leading-snug sm:text-xl">
-                    <Link
-                      href={`/ebook/${encodeURIComponent(String(featuredBook.id))}`}
-                      className="hover:underline"
-                    >
-                      {featuredBook.title}
-                    </Link>
-                  </h2>
-                  <p className="mt-3 text-xl font-extrabold text-orange-600 sm:text-2xl">
-                    {rm(featuredBook.price)}
-                  </p>
-                  <Link
-                    href={`/ebook/${encodeURIComponent(String(featuredBook.id))}`}
-                    className="mt-4 inline-flex items-center gap-2 rounded-xl bg-orange-500 px-4 py-2.5 text-xs font-bold text-white hover:bg-orange-600 sm:text-sm"
-                  >
-                    Lihat eBook
-                    <ArrowRight size={15} aria-hidden="true" />
-                  </Link>
-                </div>
-              </div>
-            ) : (
-              <div className="hidden items-center justify-center rounded-2xl bg-white/10 p-8 lg:flex">
-                <BookOpen size={120} strokeWidth={1} aria-hidden="true" />
-              </div>
-            )}
+      <main className="mx-auto flex max-w-[1312px] flex-col px-2 sm:px-4">
+        <section aria-labelledby="marketplace-title"
+          className="relative my-2 flex aspect-[1.62] min-h-48 items-center rounded-2xl bg-orange-50 bg-[url('/mykarya-mobile.webp')] bg-cover bg-center pl-[5%] md:aspect-[3.2] md:bg-[url('/mykarya-desktop.webp')] md:pl-[6%]">
+          <div>
+            <h1 id="marketplace-title" className="text-[6.6vw] font-extrabold leading-[1.02] tracking-[-0.045em] md:text-[min(4.85vw,64px)]">
+              Temui Karya,<br />
+              <span className="text-[#e54a00]">Luaskan Dunia.</span>
+            </h1>
+            <p className="mt-2 max-w-[49vw] text-[clamp(12px,3.45vw,20px)] font-medium leading-[1.22] md:max-w-[min(34vw,420px)] md:text-[min(1.82vw,23px)]">
+              Ilmu, inspirasi dan cerita. Semuanya di hujung jari anda.
+            </p>
+            <button type="button" onClick={scrollToCatalog}
+              className="mt-4 inline-flex items-center gap-2 rounded-full px-5 py-2.5 text-sm font-bold sm:px-8 sm:text-base lg:py-3 lg:text-xl bg-linear-to-b from-[#ff8100] to-[#ec4800] text-white shadow-md shadow-orange-200 hover:brightness-95">
+              Terokai eBook <ArrowRight size={18} aria-hidden="true" />
+            </button>
           </div>
+          {featuredBook && (
+            <Link href={`/ebook/${encodeURIComponent(String(featuredBook.id))}`}
+              aria-label={`Lihat butiran ${featuredBook.title}`}
+              className="absolute inset-y-0 right-0 w-[38%] rounded-2xl md:w-1/2" />
+          )}
         </section>
-
         <section
           aria-label="Cara pembelian eBook"
-          className="mx-auto grid max-w-7xl grid-cols-3 gap-2 px-4 pb-6 sm:gap-3 lg:px-8"
+          className="mx-auto grid w-full max-md:order-last max-w-7xl grid-cols-3 divide-x divide-orange-200 rounded-2xl bg-orange-50 py-3 shadow-sm"
         >
           {[
             {
@@ -343,16 +290,16 @@ export default function Home() {
           ].map(({ icon: Icon, title, sub }) => (
             <div
               key={title}
-              className="flex min-w-0 flex-col items-start gap-2 rounded-2xl bg-white p-3 sm:flex-row sm:items-center sm:gap-3 sm:p-4"
+              className="flex items-center justify-center gap-3 max-md:flex-col max-md:gap-2 max-md:text-center"
             >
-              <span className="shrink-0 rounded-xl bg-orange-50 p-2 text-orange-600 sm:p-3">
+              <span className="text-orange-600">
                 <Icon size={20} aria-hidden="true" />
               </span>
               <div className="min-w-0">
                 <h3 className="text-[11px] font-bold leading-snug text-slate-900 sm:text-sm">
                   {title}
                 </h3>
-                <p className="mt-1 hidden text-xs text-slate-500 sm:block">
+                <p className="mt-1 hidden text-xs text-slate-500 xl:block">
                   {sub}
                 </p>
               </div>
@@ -360,34 +307,33 @@ export default function Home() {
           ))}
         </section>
 
+
         <section
           id="katalog"
-          className="mx-auto max-w-7xl scroll-mt-40 px-4 pb-16 lg:px-8"
+          className="mx-auto w-full max-w-7xl scroll-mt-40 px-1 pt-5 pb-8 lg:px-5"
         >
-          <div className="mb-5 flex flex-wrap items-end justify-between gap-2">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <div>
-              <p className="text-xs font-bold uppercase tracking-wider text-orange-600">
-                Koleksi Pilihan
-              </p>
-              <h2 className="mt-1 text-2xl font-extrabold sm:text-3xl">
-                Cari Bacaan Kegemaran
+              <h2 className="flex items-center gap-2 text-[22px] font-extrabold tracking-tight before:h-5 before:w-1 before:rounded-full before:bg-orange-500 sm:text-3xl sm:before:h-7 sm:before:w-1.5">
+                Koleksi eBook
               </h2>
             </div>
-            <span className="text-sm text-slate-500">
-              {filtered.length} eBook ditemui
+            <span className="text-xs text-slate-500">
+              {filtered.length} eBook
             </span>
           </div>
 
-          <div className="mb-6 flex gap-2 overflow-x-auto pb-2">
+          <div className="mb-2 flex gap-2 overflow-x-auto pb-2">
             {categories.map((item) => (
               <button
                 key={item}
                 type="button"
+                aria-pressed={category === item}
                 onClick={() => setCategory(item)}
-                className={`shrink-0 rounded-full px-4 py-2 text-xs font-semibold transition ${
+                className={`inline-flex shrink-0 items-center rounded-full px-4 py-2 text-xs sm:text-sm sm:px-6 font-semibold transition ${
                   category === item
-                    ? "bg-orange-500 text-white"
-                    : "border border-slate-200 bg-white text-slate-600 hover:border-orange-300"
+                    ? "bg-linear-to-b from-[#ff8100] to-[#ec4800] text-white shadow-md shadow-orange-200 hover:brightness-95"
+                    : "bg-slate-50 text-slate-900 shadow-sm ring-1 ring-inset ring-slate-200 hover:bg-orange-50"
                 }`}
               >
                 {item}
@@ -396,7 +342,7 @@ export default function Home() {
           </div>
 
           {filtered.length ? (
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-5 lg:grid-cols-4">
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 lg:grid-cols-4 xl:grid-cols-5">
               {filtered.map((book) => (
                 <BookCard
                   key={book.id}
@@ -504,6 +450,23 @@ export default function Home() {
     </p>
   </div>
 </footer>
+
+      <nav aria-label="Navigasi utama" className="fixed inset-x-0 bottom-0 z-30 flex justify-around border-t border-slate-200 bg-white pb-[env(safe-area-inset-bottom)] shadow-[0_-4px_20px_#17212e09] md:hidden">
+        {[
+          { href: "/", icon: House, label: "Utama" },
+          { href: "/pesanan", icon: ClipboardList, label: "Pesanan" },
+          { href: "/akaun", icon: UserRound, label: "Akaun" },
+        ].map(({ href, icon: Icon, label }) => (
+          <Link key={href} href={href} aria-current={href === "/" ? "page" : undefined}
+            className="flex flex-1 flex-col items-center gap-1 py-3 text-[13px] font-semibold text-slate-500 aria-[current=page]:text-orange-700">
+            <Icon size={24} aria-hidden="true" /> {label}
+          </Link>
+        ))}
+        <button type="button" onClick={() => setMenu(!menu)} aria-expanded={menu}
+          className="flex flex-1 flex-col items-center gap-1 py-3 text-[13px] font-semibold text-slate-500 aria-expanded:text-orange-700">
+          <Menu size={24} /> Kategori
+        </button>
+      </nav>
 
       {showCart && (
         <div
