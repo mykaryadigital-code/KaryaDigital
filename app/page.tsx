@@ -7,17 +7,15 @@ import {
   ArrowRight,
   BookOpen,
   CheckCircle2,
-  ChevronRight,
   Download,
   Menu,
-  House,
+  Home as HomeIcon,
   LayoutGrid,
   GraduationCap,
   Feather,
   ClipboardList,
-  UserRound,
+  Library,
   ShieldCheck,
-  Store,
   X,
 } from "lucide-react";
 import Header from "@/components/Header";
@@ -45,7 +43,25 @@ export default function Home() {
   const [category, setCategory] = useState("Semua");
   const [cart, setCart] = useState<(number | string)[]>([]);
   const [showCart, setShowCart] = useState(false);
-  const [menu, setMenu] = useState(false);
+  const [catalogActive, setCatalogActive] = useState(false);
+
+  useEffect(() => {
+    const catalog = document.getElementById("katalog");
+    if (!catalog) return;
+
+    const updateNavigation = () => {
+      const offset = parseFloat(getComputedStyle(catalog).scrollMarginTop);
+      setCatalogActive(catalog.getBoundingClientRect().top <= offset + 1);
+    };
+
+    updateNavigation();
+    window.addEventListener("scroll", updateNavigation, { passive: true });
+    window.addEventListener("resize", updateNavigation);
+    return () => {
+      window.removeEventListener("scroll", updateNavigation);
+      window.removeEventListener("resize", updateNavigation);
+    };
+  }, []);
   const [checkoutLoading, setCheckoutLoading] = useState(false);
   const [checkoutMessage, setCheckoutMessage] = useState("");
   const [checkoutOrderId, setCheckoutOrderId] = useState<string | null>(null);
@@ -217,7 +233,7 @@ export default function Home() {
         onCart={() => setShowCart(true)}
       />
 
-      <nav className={`border-b border-slate-100 bg-white ${menu ? "max-md:fixed max-md:inset-x-0 max-md:bottom-[calc(71px+env(safe-area-inset-bottom))] max-md:z-30 max-md:shadow-lg" : "max-md:hidden"}`}>
+      <nav className="hidden border-b border-slate-100 bg-white md:block">
         <div className="mx-auto flex max-w-7xl items-center gap-7 px-4 py-2 text-xs font-semibold text-slate-600 lg:px-8">
           <span className="hidden items-center gap-3 rounded-full bg-linear-to-b from-orange-500 to-orange-600 px-5 py-2 text-sm text-white md:flex">
             <Menu size={17} /> Kategori eBook
@@ -225,7 +241,7 @@ export default function Home() {
           <Link href="/" aria-current="page" className="hidden border-b-2 border-orange-500 py-2 text-sm text-orange-600 md:block">Utama</Link>
 
           <div
-            className={`${menu ? "flex" : "hidden"} flex-wrap gap-4 md:flex md:gap-8`}
+            className="flex flex-wrap gap-4 md:gap-8"
           >
             {categories.slice(1, 7).map((item) => (
               <button
@@ -234,7 +250,6 @@ export default function Home() {
                 onClick={() => {
                   setCategory(item);
                   scrollToCatalog();
-                  setMenu(false);
                 }}
                 className="inline-flex items-center gap-1.5 rounded-full bg-orange-50 px-3 py-2 text-orange-900 hover:text-orange-600 md:bg-white md:text-sm md:text-slate-900"
               >
@@ -453,19 +468,22 @@ export default function Home() {
 
       <nav aria-label="Navigasi utama" className="fixed inset-x-0 bottom-0 z-30 flex justify-around border-t border-slate-200 bg-white pb-[env(safe-area-inset-bottom)] shadow-[0_-4px_20px_#17212e09] md:hidden">
         {[
-          { href: "/", icon: House, label: "Utama" },
-          { href: "/pesanan", icon: ClipboardList, label: "Pesanan" },
-          { href: "/akaun", icon: UserRound, label: "Akaun" },
-        ].map(({ href, icon: Icon, label }) => (
-          <Link key={href} href={href} aria-current={href === "/" ? "page" : undefined}
-            className="flex flex-1 flex-col items-center gap-1 py-3 text-[13px] font-semibold text-slate-500 aria-[current=page]:text-orange-700">
-            <Icon size={24} aria-hidden="true" /> {label}
-          </Link>
-        ))}
-        <button type="button" onClick={() => setMenu(!menu)} aria-expanded={menu}
-          className="flex flex-1 flex-col items-center gap-1 py-3 text-[13px] font-semibold text-slate-500 aria-expanded:text-orange-700">
-          <Menu size={24} /> Kategori
-        </button>
+          { label: "Utama", icon: HomeIcon, active: !catalogActive, action: () => window.scrollTo({ top: 0, behavior: "smooth" }) },
+          { label: "Katalog", icon: LayoutGrid, active: catalogActive, action: scrollToCatalog },
+          { label: "Pesanan", icon: ClipboardList, href: "/pesanan" },
+          { label: "Koleksi Saya", icon: Library, href: "/perpustakaan" },
+        ].map(({ label, icon: Icon, href, action, active }) => {
+          const style = "flex flex-1 flex-col items-center gap-1 py-3 text-[13px] font-semibold text-slate-500 aria-[current=location]:text-orange-700";
+          const content = <><Icon size={24} aria-hidden="true" />{label}</>;
+          return href ? (
+            <Link key={label} href={href} className={style}>{content}</Link>
+          ) : (
+            <button key={label} type="button" onClick={action} className={style}
+              aria-current={active ? "location" : undefined}>
+              {content}
+            </button>
+          );
+        })}
       </nav>
 
       {showCart && (
@@ -593,35 +611,6 @@ export default function Home() {
           </aside>
         </div>
       )}
-
-      <div className="fixed bottom-0 left-0 right-0 z-20 flex justify-around border-t bg-white p-3 text-[10px] text-slate-600 sm:hidden">
-        <button
-          type="button"
-          onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
-          className="flex flex-col items-center gap-1"
-        >
-          <BookOpen size={19} />
-          Utama
-        </button>
-        <button
-          type="button"
-          onClick={scrollToCatalog}
-          className="flex flex-col items-center gap-1"
-        >
-          <ChevronRight size={19} />
-          Katalog
-        </button>
-        <button
-          type="button"
-          onClick={() => setShowCart(true)}
-          className="flex flex-col items-center gap-1"
-        >
-          <Store size={19} />
-          Troli ({cart.length})
-        </button>
-      </div>
-
-      <div className="h-14 sm:hidden" />
     </div>
   );
 }
